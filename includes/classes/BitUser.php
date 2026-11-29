@@ -1889,13 +1889,17 @@ class BitUser extends LibertyMime {
 			$whereSql .= ' AND uc.`cookie` IS NOT NULL ';
 		}
 
+		$listOrder = $this->mDb->convertListSortMode( $pListHash['sort_mode'], array(
+			'uc.last_get', 'uc.connect_time', 'uc.ip', 'uc.user_agent',
+			'uu.login', 'uu.real_name', 'uc.user_id', 'uu.content_id',
+		), 'last_get_desc' );
 		$query = "
 			SELECT DISTINCT uc.`user_id`, `login`, `real_name`, `connect_time`, uc.`ip`, `user_agent`, `last_get`, uu.`content_id`
 			FROM `".BIT_DB_PREFIX."users_users` uu 
 				INNER JOIN `".BIT_DB_PREFIX."liberty_content` lc ON (uu.`content_id` = lc.`content_id`)
 				LEFT JOIN `".BIT_DB_PREFIX."users_cnxn` uc ON (uc.`user_id` = uu.`user_id`)
 			WHERE uu.`user_id` IS NOT NULL $whereSql
-			ORDER BY ".$this->mDb->convertSortmode( $pListHash['sort_mode'] );
+			ORDER BY ".$listOrder;
 		$result = $this->mDb->query( $query, $bindVars, $pListHash['max_records'], $pListHash['offset'] );
 		$ret = array();
 		while( $res = $result->fetchRow() ) {
@@ -2378,9 +2382,8 @@ class BitUser extends LibertyMime {
 		if( $this->isRegistered() ){
 			$listHash['join_sql'] = " INNER JOIN `".BIT_DB_PREFIX."users_favorites_map` ufm ON (ufm.favorite_content_id=lc.content_id AND ufm.user_id=".$this->mUserId.") ";
 			$listHash['user_favs'] = TRUE;
-			$listHash['order_table'] = 'ufm.';
 			$listHash['sort_mode'] = 'map_position_desc';
-			$ret = $this->getContentList( $listHash );
+			$ret = $this->getContentList( $listHash, array( 'ufm.map_position' ) );
 		}
 		return $ret;
 	}
@@ -2605,6 +2608,11 @@ class BitUser extends LibertyMime {
 		}
 
 		// Return an array of users indicating name, email, last changed pages, versions, last_login
+		$listOrder = $this->mDb->convertListSortMode( $pParamHash['sort_mode'], array(
+			'uu.login', 'uu.real_name', 'uu.registration_date', 'uu.current_login',
+			'uu.last_login', 'uu.user_id', 'uu.email', 'lc.content_status_id',
+			'lch.hits',
+		), 'registration_date_desc' );
 		$query = "
 			SELECT uu.*, lc.`content_status_id`, lf_ava.`file_name` AS `avatar_file_name`, lf_ava.`mime_type` AS `avatar_mime_type`, la_ava.`attachment_id` AS `avatar_attachment_id` $selectSql
 			FROM `".BIT_DB_PREFIX."users_users` uu
@@ -2613,7 +2621,7 @@ class BitUser extends LibertyMime {
 				LEFT OUTER JOIN `".BIT_DB_PREFIX."liberty_content_hits` lch ON ( lc.`content_id` = lch.`content_id` )
 				LEFT OUTER JOIN `".BIT_DB_PREFIX."liberty_attachments` la_ava ON ( uu.`avatar_attachment_id`=la_ava.`attachment_id` )
 				LEFT OUTER JOIN `".BIT_DB_PREFIX."liberty_files` lf_ava ON ( lf_ava.`file_id`=la_ava.`foreign_id` )
-			WHERE lc.`content_type_guid` = ? $whereSql ORDER BY ".$this->mDb->convertSortmode( $pParamHash['sort_mode'] );
+			WHERE lc.`content_type_guid` = ? $whereSql ORDER BY ".$listOrder;
 		$result = $this->mDb->query( $query, $bindVars, $pParamHash['max_records'], $pParamHash['offset'] );
 
 		$ret = array();

@@ -283,7 +283,10 @@ class BitPermUser extends BitUser {
 			$pListHash['sort_mode'] = 'group_name_asc';
 		}
 		LibertyContent::prepGetList( $pListHash );
-		$sortMode = $this->mDb->convertSortmode( $pListHash['sort_mode'] );
+		$sortMode = $this->mDb->convertListSortMode( $pListHash['sort_mode'], array(
+			'group_name', 'group_id', 'group_desc', 'group_home',
+			'is_default', 'is_public', 'user_id',
+		), 'group_name_asc' );
 		if( !empty( $pListHash['find_groups'] ) ) {
 			$mid = " AND UPPER(`group_name`) like ?";
 			$bindvars[] = "%".strtoupper( $pListHash['find_groups'] )."%";
@@ -771,7 +774,7 @@ class BitPermUser extends BitUser {
 		$whereSql = $selectSql = $fromSql = '';
 
 		if( !empty( $pParamHash['sort_mode'] )) {
-			$sortMode = $this->mDb->convertSortmode( $pParamHash['sort_mode'] );
+			$sortMode = $this->mDb->convertListSortMode( $pParamHash['sort_mode'], array( 'up.perm_name', 'up.package', 'up.perm_desc', 'up.perm_level' ), 'up.perm_name_asc' );
 		} else {
 			$sortMode = 'up.`package`, up.`perm_name` ASC';
 		}
