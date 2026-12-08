@@ -91,7 +91,8 @@ if( !empty( $_REQUEST['provider'] ) ) {
 						$tpl = NULL;
 					} elseif( !empty( $_REQUEST['auth_new'] ) && !$gBitUser->isRegistered() ) {
 						$registerHash = $_REQUEST;
-						$registerHash['novalidation'] = TRUE;
+						unset( $registerHash['novalidation'] );
+						$registerSkipCaptcha = TRUE;
 						foreach( array( 'displayName' => 'real_name', 'email'=>'email', 'emailVerified'=>'verified_email', 'gender'=>'customers_gender', 'firstName'=>'customers_firstname', 'lastName'=>'customers_lastname', 'phone'=>'customers_telephone' ) as $member=>$key ) {
 							if( $auth->$member ) {
 								$registerHash[$key] = $auth->$member;

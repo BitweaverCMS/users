@@ -127,6 +127,16 @@ $registerSettings = array(
 		'type' => "text",
 		'note' => "Enter the Passcode that is required for users to register with your site.",
 	),
+	'users_register_ip_hour_max' => array(
+		'label' => "Registrations per IP per hour",
+		'type' => "text",
+		'note' => "Successful registrations allowed from one address in an hour. Default 5. Set 0 to disable.",
+	),
+	'users_login_fail_ip_max' => array(
+		'label' => "Failed logins per IP per 10 minutes",
+		'type' => "text",
+		'note' => "Wrong passwords from one address before further attempts are refused. Default 30. Set 0 to disable. The account is not locked.",
+	),
 	'users_random_number_reg' => array(
 		'label' => "Use basic captcha to prevent automatic/robot registration",
 		'type' => "checkbox",

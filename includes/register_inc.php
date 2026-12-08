@@ -4,7 +4,7 @@
 	$userClass = $gBitSystem->getConfig( 'user_class', 'BitPermUser' );
 	$newUser = new $userClass();
 
-	if( $newUser->preRegisterVerify( $registerHash ) && $newUser->register( $registerHash ) ) {
+	if( $newUser->preRegisterVerify( $registerHash, !empty( $registerSkipCaptcha ) ) && $newUser->register( $registerHash ) ) {
 		$gBitUser->mUserId = $newUser->mUserId;
 
 		// add user to user-selected group

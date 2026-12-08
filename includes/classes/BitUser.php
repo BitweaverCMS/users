@@ -404,19 +404,23 @@ class BitUser extends LibertyMime {
 	 *
 	 * Determine if the submitted answer for the captcha is valid
 	 */
-	function answerCaptcha( $pParamHash ) {
+	function answerCaptcha( $pParamHash, $pAlreadyChecked = FALSE ) {
 		global $gBitSystem;
-		// require catpcha
-		// novalidation is set to yes if a user confirms his email is correct after tiki fails to validate it
+		// A posted novalidation value is ignored. Server code that has already
+		// checked the captcha, or authenticated the person another way, passes
+		// $pAlreadyChecked.
+		if( $pAlreadyChecked ) {
+			return ( count( $this->mErrors ) == 0 );
+		}
+
 		if( $gBitSystem->isFeatureActive( 'users_random_number_reg' ) ) {
-			if( ( empty( $pParamHash['novalidation'] ) || $pParamHash['novalidation'] != 'yes' )
-				&&( !isset( $_SESSION['captcha'] ) || $_SESSION['captcha'] != md5( $pParamHash['captcha'] ) ) )
+			if( !isset( $_SESSION['captcha'] ) || empty( $pParamHash['captcha'] ) || $_SESSION['captcha'] != md5( $pParamHash['captcha'] ) )
 			{
 				$this->mErrors['captcha'] = "Wrong Answer";
 			}
 		}
 
-		if( $gBitSystem->isFeatureActive( 'users_register_recaptcha' ) && (empty( $pParamHash['novalidation'] ) || $pParamHash['novalidation'] != 'yes') ) {
+		if( $gBitSystem->isFeatureActive( 'users_register_recaptcha' ) ) {
 			if( !empty( $pParamHash['g-recaptcha-response'] ) ) {
 				require_once USERS_PKG_INCLUDE_PATH.'recaptcha/autoload.php';
 
@@ -433,7 +437,7 @@ class BitUser extends LibertyMime {
 			}
 		}
 
-		if( $gBitSystem->isFeatureActive( 'users_register_cfturnstile' ) && (empty( $pParamHash['novalidation'] ) || $pParamHash['novalidation'] != 'yes') ) {
+		if( $gBitSystem->isFeatureActive( 'users_register_cfturnstile' ) ) {
 			require_once( USERS_PKG_CLASS_PATH.'CloudflareTurnstile.php' );
 			$cfTurnstile = new CloudflareTurnstileValidator( $gBitSystem->getConfig( 'users_register_cfturnstile_secret_key' ) );
 			if( !empty( $pParamHash['cf-turnstile-response'] ) ) {
@@ -457,10 +461,17 @@ class BitUser extends LibertyMime {
 	 * Separated from BitUser::verify so that import verification can
 	 * be processed with less rigor than user submitted requests
 	 */
-	function preRegisterVerify( &$pParamHash ) {
+	function preRegisterVerify( &$pParamHash, $pCaptchaAlreadyChecked = FALSE ) {
 		global $gBitSystem;
 
-		$this->answerCaptcha( $pParamHash );
+		$this->answerCaptcha( $pParamHash, $pCaptchaAlreadyChecked );
+
+		if( count( $this->mErrors ) == 0 ) {
+			$this->rejectUnreceivableRegistrationEmail( $pParamHash );
+		}
+		if( count( $this->mErrors ) == 0 ) {
+			$this->rejectRegistrationBurst();
+		}
 
 		// require passcode
 		if( $gBitSystem->isFeatureActive( 'users_register_require_passcode' ) ) {
@@ -469,6 +480,89 @@ class BitUser extends LibertyMime {
 			}
 		}
 		return ( count($this->mErrors) == 0 );
+	}
+
+	/**
+	 * Reject a registration address that cannot receive mail.
+	 * A null MX (RFC 7505) is a refusal even when the domain has an A record.
+	 * A resolver failure allows the registration.
+	 */
+	function rejectUnreceivableRegistrationEmail( $pParamHash ) {
+		if( empty( $pParamHash['email'] ) || !is_string( $pParamHash['email'] ) ) {
+			return;
+		}
+		$at = strrpos( $pParamHash['email'], '@' );
+		if( $at === FALSE ) {
+			return;
+		}
+		$domain = strtolower( rtrim( substr( $pParamHash['email'], $at + 1 ), '.' ) );
+		if( $domain === '' ) {
+			return;
+		}
+		$blocked = array( 'mailinator.com', 'bekommenmail.com' );
+		foreach( $blocked as $name ) {
+			if( $domain === $name || substr( $domain, -( strlen( $name ) + 1 ) ) === '.'.$name ) {
+				$this->mErrors['email'] = tra( 'This email address cannot be used.' );
+				return;
+			}
+		}
+		$mx = @dns_get_record( $domain, DNS_MX );
+		if( $mx === FALSE ) {
+			bit_error_log( 'REGISTER DNS FAIL OPEN: '.$domain.' from '.$_SERVER['REMOTE_ADDR'] );
+			return;
+		}
+		$realMx = FALSE;
+		$nullMx = FALSE;
+		foreach( $mx as $rec ) {
+			$target = isset( $rec['target'] ) ? strtolower( rtrim( $rec['target'], '.' ) ) : '';
+			if( $target === '' ) {
+				$nullMx = TRUE;
+			} else {
+				$realMx = TRUE;
+			}
+		}
+		if( $realMx ) {
+			return;
+		}
+		if( $nullMx ) {
+			$this->mErrors['email'] = tra( 'This email address cannot be used.' );
+			return;
+		}
+		$addresses = @dns_get_record( $domain, DNS_A );
+		$ip6 = @dns_get_record( $domain, DNS_AAAA );
+		if( $addresses === FALSE && $ip6 === FALSE ) {
+			bit_error_log( 'REGISTER DNS FAIL OPEN: '.$domain.' from '.$_SERVER['REMOTE_ADDR'] );
+			return;
+		}
+		$hasAddress = FALSE;
+		foreach( array_merge( (array)$addresses, (array)$ip6 ) as $rec ) {
+			if( !empty( $rec['ip'] ) || !empty( $rec['ipv6'] ) ) {
+				$hasAddress = TRUE;
+				break;
+			}
+		}
+		if( !$hasAddress ) {
+			$this->mErrors['email'] = tra( 'This email address cannot be used.' );
+		}
+	}
+
+	/**
+	 * Cap successful registrations from one client address.
+	 * 0 disables the cap. The message does not describe the limit.
+	 */
+	function rejectRegistrationBurst() {
+		global $gBitSystem;
+		$max = (int)$gBitSystem->getConfig( 'users_register_ip_hour_max', 5 );
+		if( $max < 1 || empty( $_SERVER['REMOTE_ADDR'] ) ) {
+			return;
+		}
+		$count = (int)$this->mDb->getOne(
+			"SELECT COUNT(*) FROM `".BIT_DB_PREFIX."users_users` WHERE `registration_ip`=? AND `registration_date`>?",
+			array( $_SERVER['REMOTE_ADDR'], time() - 3600 )
+		);
+		if( $count >= $max ) {
+			$this->mErrors['email'] = tra( 'Please try again later.' );
+		}
 	}
 
 	/**
@@ -1356,12 +1450,76 @@ class BitUser extends LibertyMime {
 	 * @access public
 	 * @return URL the user should be sent to after login
 	 */
+	function loginFailPath() {
+		if( empty( $_SERVER['REMOTE_ADDR'] ) ) {
+			return NULL;
+		}
+		$dir = rtrim( sys_get_temp_dir(), '/' ).'/users-loginfail';
+		if( !is_dir( $dir ) && !@mkdir( $dir, 0700, TRUE ) && !is_dir( $dir ) ) {
+			return NULL;
+		}
+		return $dir.'/'.hash( 'sha256', $_SERVER['REMOTE_ADDR'] );
+	}
+
+	function loginFailStamps( $pRecord ) {
+		global $gBitSystem;
+		$max = (int)$gBitSystem->getConfig( 'users_login_fail_ip_max', 30 );
+		if( $max < 1 ) {
+			return 0;
+		}
+		$path = $this->loginFailPath();
+		if( $path === NULL ) {
+			return 0;
+		}
+		$fp = @fopen( $path, 'c+' );
+		if( !$fp || !flock( $fp, LOCK_EX ) ) {
+			if( $fp ) {
+				fclose( $fp );
+			}
+			return 0;
+		}
+		$cutoff = time() - 600;
+		$raw = stream_get_contents( $fp );
+		$stamps = array();
+		if( is_string( $raw ) && $raw !== '' ) {
+			foreach( explode( "\n", trim( $raw ) ) as $line ) {
+				$stamp = (int)$line;
+				if( $stamp >= $cutoff ) {
+					$stamps[] = $stamp;
+				}
+			}
+		}
+		if( $pRecord ) {
+			$stamps[] = time();
+		}
+		ftruncate( $fp, 0 );
+		rewind( $fp );
+		if( !empty( $stamps ) ) {
+			fwrite( $fp, implode( "\n", $stamps )."\n" );
+		}
+		flock( $fp, LOCK_UN );
+		fclose( $fp );
+		return count( $stamps );
+	}
+
+	function loginFailClear() {
+		$path = $this->loginFailPath();
+		if( $path !== NULL && is_file( $path ) ) {
+			@unlink( $path );
+		}
+	}
+
 	function login( $pLogin, $pPassword, $pChallenge=NULL, $pResponse=NULL ) {
 		global $gBitSystem;
 		$isvalid = false;
 
 		if( !is_string( $pLogin ) || trim( $pLogin ) === '' ) {
 			return USERS_PKG_URL.'signin.php?error=' . urlencode( tra( 'Unknown login' ) );
+		}
+
+		$maxFails = (int)$gBitSystem->getConfig( 'users_login_fail_ip_max', 30 );
+		if( $maxFails > 0 && $this->loginFailStamps( FALSE ) >= $maxFails ) {
+			return USERS_PKG_URL.'signin.php?error=' . urlencode( tra( 'Invalid username or password' ) );
 		}
 
 		if( is_array( $pPassword ) || is_array( $pChallenge ) || is_array( $pResponse ) ) {
@@ -1394,6 +1552,7 @@ class BitUser extends LibertyMime {
 				$url = $this->getPostLoginUrl();
 
 				$this->setUserSession();
+				$this->loginFailClear();
 			}
 		} else {
 			// before we give up lets see if the user exists and if the password is expired
@@ -1407,6 +1566,7 @@ class BitUser extends LibertyMime {
 				$this->mInfo = array();
 				$this->clearFromCache();
 				$this->mErrors['login'] = tra( 'Invalid username or password' );
+				$this->loginFailStamps( TRUE );
 				$url = USERS_PKG_URL.'signin.php?error=' . urlencode( $this->mErrors['login'] );
 			}
 		}
