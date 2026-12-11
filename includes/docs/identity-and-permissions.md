@@ -76,6 +76,25 @@ policy.
 Roles and groups can also provide home-page/layout behavior. Do not treat a
 role identifier as interchangeable with a group identifier.
 
+### Group admin (`admin/edit_group.php`)
+
+- The list shows member, logged-in-last-30-days and permission counts per
+  group. `getGroupMemberStats()` counts every group in one grouped query;
+  sorting by a count is done in PHP after `getAllGroups()`.
+- `?members=<group_id>` pages members with `getGroupMembers()` (find,
+  `last_login` = month / year / older / never, sort, `max_records`). Members
+  who never logged in sort last. A site-wide group can hold every user, so
+  never list a group with the unpaged `getGroupUsers()` in a page.
+- The edit form saves settings and permissions together. The hidden
+  `perms_shown` field gates the permission update, so a save from a form
+  without the check boxes leaves permissions alone.
+- Permission counts and check boxes cover active packages only, as
+  `getGroupPermissions()` filters them.
+- The form ticket is checked on POST, `confirm` and the permission
+  `action` links only. Paging, sorting and finding are plain GETs; a
+  parameter-count ticket rule breaks the pagination links.
+- An id that names no group answers 404 before any branch runs.
+
 ## Registration and confirmation
 
 `register.php` and `includes/register_inc.php` coordinate account creation.

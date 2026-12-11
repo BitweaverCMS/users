@@ -418,6 +418,125 @@ class BitPermUser extends BitUser {
 	}
 
 	/**
+	 * getGroupMembers Get one page of the members of a group
+	 *
+	 * @param array $pListHash group_id (required), find (login, name or email), last_login (month, year, older, never),
+	 *                         sort_mode, max_records, offset / page
+	 * @access public
+	 * @return array of users keyed by user_id; $pListHash['cant'] and ['listInfo'] are set for pagination
+	 */
+	function getGroupMembers( &$pListHash ) {
+		global $gBitSystem;
+		$ret = array();
+		if( !@BitBase::verifyId( $pListHash['group_id'] )) {
+			return $ret;
+		}
+		if( empty( $pListHash['sort_mode'] )) {
+			$pListHash['sort_mode'] = 'last_login_desc';
+		}
+		BitBase::prepGetList( $pListHash );
+
+		$whereSql = ' WHERE ugm.`group_id` = ? ';
+		$bindVars = array( $pListHash['group_id'] );
+
+		if( !empty( $pListHash['find'] )) {
+			$whereSql .= " AND ( UPPER( uu.`login` ) LIKE ? OR UPPER( uu.`real_name` ) LIKE ? OR UPPER( uu.`email` ) LIKE ? ) ";
+			$find = '%'.strtoupper( $pListHash['find'] ).'%';
+			array_push( $bindVars, $find, $find, $find );
+		}
+
+		$now = $gBitSystem->getUTCTime();
+		switch( BitBase::getParameter( $pListHash, 'last_login' )) {
+			case 'month':
+				$whereSql .= ' AND uu.`last_login` >= ? ';
+				$bindVars[] = $now - 30 * 86400;
+				break;
+			case 'year':
+				$whereSql .= ' AND uu.`last_login` >= ? ';
+				$bindVars[] = $now - 365 * 86400;
+				break;
+			case 'older':
+				$whereSql .= ' AND uu.`last_login` < ? ';
+				$bindVars[] = $now - 365 * 86400;
+				break;
+			case 'never':
+				$whereSql .= ' AND uu.`last_login` IS NULL ';
+				break;
+			default:
+				$pListHash['last_login'] = NULL;
+		}
+
+		$sortSql = $this->mDb->convertListSortMode( $pListHash['sort_mode'], array(
+			'uu.login', 'uu.real_name', 'uu.email', 'uu.registration_date', 'uu.last_login',
+		), 'last_login_desc' );
+		if( strpos( $pListHash['sort_mode'], 'last_login_' ) === 0 ) {
+			// members who never logged in go last either way
+			$sortSql = 'CASE WHEN uu.`last_login` IS NULL THEN 1 ELSE 0 END, '.$sortSql;
+		}
+
+		$fromSql = "
+			FROM `".BIT_DB_PREFIX."users_groups_map` ugm
+				INNER JOIN `".BIT_DB_PREFIX."users_users` uu ON ( uu.`user_id`=ugm.`user_id` )
+			$whereSql";
+		$query = "
+			SELECT uu.`user_id`, uu.`login`, uu.`real_name`, uu.`email`, uu.`registration_date`, uu.`last_login`
+			$fromSql
+			ORDER BY $sortSql";
+		if( $rs = $this->mDb->query( $query, $bindVars, $pListHash['max_records'], $pListHash['offset'] )) {
+			while( $row = $rs->fetchRow() ) {
+				$ret[$row['user_id']] = $row;
+			}
+		}
+
+		$pListHash['cant'] = $this->mDb->getOne( "SELECT COUNT(*) $fromSql", $bindVars );
+		$pListHash['page_records'] = count( $ret );
+		BitBase::postGetList( $pListHash );
+		return $ret;
+	}
+
+	/**
+	 * getGroupMemberStats Member counts of every group, or of one group
+	 *
+	 * @param numeric $pGroupId limit the counts to one group
+	 * @access public
+	 * @return array keyed by group_id: members, active_month, active_year, never_logged_in
+	 */
+	function getGroupMemberStats( $pGroupId = NULL ) {
+		global $gBitSystem;
+		$now = $gBitSystem->getUTCTime();
+		$bindVars = array( $now - 30 * 86400, $now - 365 * 86400 );
+		$whereSql = '';
+		if( @BitBase::verifyId( $pGroupId )) {
+			$whereSql = ' WHERE ugm.`group_id` = ? ';
+			$bindVars[] = $pGroupId;
+		}
+		$query = "
+			SELECT ugm.`group_id` AS hash_key, COUNT(*) AS `members`,
+				SUM( CASE WHEN uu.`last_login` >= ? THEN 1 ELSE 0 END ) AS `active_month`,
+				SUM( CASE WHEN uu.`last_login` >= ? THEN 1 ELSE 0 END ) AS `active_year`,
+				SUM( CASE WHEN uu.`last_login` IS NULL THEN 1 ELSE 0 END ) AS `never_logged_in`
+			FROM `".BIT_DB_PREFIX."users_groups_map` ugm
+				INNER JOIN `".BIT_DB_PREFIX."users_users` uu ON ( uu.`user_id`=ugm.`user_id` )
+			$whereSql
+			GROUP BY ugm.`group_id`";
+		return $this->mDb->getAssoc( $query, $bindVars, TRUE );
+	}
+
+	/**
+	 * getUserLoginSummary Site-wide user count and users who logged in within 30 days
+	 *
+	 * @access public
+	 * @return array users, active_month
+	 */
+	function getUserLoginSummary() {
+		global $gBitSystem;
+		$query = "
+			SELECT COUNT(*) AS `users`, SUM( CASE WHEN `last_login` >= ? THEN 1 ELSE 0 END ) AS `active_month`
+			FROM `".BIT_DB_PREFIX."users_users` WHERE `user_id` <> ?";
+		return $this->mDb->getRow( $query, array( $gBitSystem->getUTCTime() - 30 * 86400, ANONYMOUS_USER_ID ));
+	}
+
+	/**
 	 * getGroupHome get the URL where a user of that group should be sent
 	 * 
 	 * @param array $pGroupId 
