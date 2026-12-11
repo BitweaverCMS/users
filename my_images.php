@@ -30,7 +30,8 @@ $_REQUEST["user_id"] = $gQueryUser->mUserId;
 
 // Upload avatar is processed here
 if( !empty( $_REQUEST['store'] )) {
-	$gQueryUser->storeImages( $_REQUEST );
+	// the uploads come from $_FILES; the only form option is the auto avatar
+	$gQueryUser->storeImages( array( 'user_auto_avatar' => !empty( $_REQUEST['user_auto_avatar'] )));
 	bit_redirect( $gQueryUser->getDisplayUrl( $gQueryUser->mInfo['login'] ));
 } elseif( !empty( $_REQUEST['delete_portrait'] )) {
 	$gQueryUser->purgePortrait();

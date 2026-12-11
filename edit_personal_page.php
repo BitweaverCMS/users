@@ -17,7 +17,8 @@ $gBitUser->verifyRegistered();
 
 // Check if the page has changed
 if (isset($_REQUEST["fSavePage"])) {
-	$gBitUser->store( $_REQUEST );
+	$accountHash = BitUser::getAccountRequest( $_REQUEST );
+	$gBitUser->store( $accountHash );
 	header( "Location:".USERS_PKG_URL."index.php?home=".$gBitUser->mUsername );
 	die;
 }elseif( isset($_REQUEST["fCancel"]) ){

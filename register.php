@@ -45,7 +45,8 @@ if( $gBitUser->isRegistered() ) {
 }
 if( isset( $_REQUEST["register"] ) ) {
 
-	$registerHash = $_REQUEST;
+	// registration form fields only; never the whole request
+	$registerHash = BitUser::getRegistrationRequest( $_REQUEST );
 
 	include( USERS_PKG_INCLUDE_PATH.'register_inc.php' );
 

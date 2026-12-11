@@ -88,7 +88,8 @@ if( $gBitSystem->getConfig( 'users_themes' ) == 'y' ) {
 
 // process the preferences form
 if( isset( $_REQUEST["prefs"] )) {
-	if ( !$editUser->store( $_REQUEST ) ) {
+	$accountHash = BitUser::getAccountRequest( $_REQUEST );
+	if ( !$editUser->store( $accountHash ) ) {
 		$feedback['error'] = $editUser->mErrors;
 	} else {
 		// preferences

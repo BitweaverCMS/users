@@ -15,7 +15,9 @@ function bituser_api_handler( $pMethod, $pRequest ) {
 	if( $routeAction == 'register' ) {
 		if( $pMethod == 'POST' ) {
 			$newUser = new BitPermUser();
-			if( $newUser->register( $pRequest ) ) {
+			// registration fields only; a request body may carry any nested hash
+			$registerHash = BitUser::getRegistrationRequest( $pRequest );
+			if( $newUser->register( $registerHash ) ) {
 				$respStatus = HttpStatusCodes::HTTP_OK;
 				$respData = $newUser->exportHash();
 			} else {

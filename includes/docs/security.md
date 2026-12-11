@@ -40,6 +40,7 @@ it proves that the server executed a directly requested implementation file.
 - Secrets and credentials must remain in protected configuration, never in
   templates, responses, logs, or these documents.
 - File operations must use validated storage helpers and must prevent traversal.
+- Controllers never hand `$_REQUEST` to `BitUser::store()`, `register()` or `storeImages()`. Registration (`register.php`, the users API, callers in other packages) uses `BitUser::getRegistrationRequest()`, an allowlist of the form fields, three `prefs` keys and the auth method fields. Logged in account edits (`preferences.php`, `edit_personal_page.php`) use `getAccountRequest()`, which drops `user_store`, ids, dates and the attachment hashes. `storeImages()` builds its upload hashes from `$_FILES` only; `CUSTOM[...]` stores only the site's `custom_user_fields`.
 
 ## Package boundary
 

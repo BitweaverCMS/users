@@ -265,6 +265,67 @@ class BitUser extends LibertyMime {
 	}
 
 	/**
+	 * getRegistrationRequest picks the fields a registration form may send
+	 *
+	 * Registration is anonymous, so only the form fields below go on to
+	 * preRegisterVerify(), register() and store(). Nested hashes the storage
+	 * layer reads (attachments, plugin rows, user_store) never come from the
+	 * browser.
+	 *
+	 * @param array $pRequest usually $_REQUEST
+	 * @access public
+	 * @return array registration hash
+	 */
+	public static function getRegistrationRequest( $pRequest ) {
+		$ret = array();
+		$textFields = array(
+			'login', 'email', 'password', 'password2', 'real_name', 'first_name', 'last_name',
+			'passcode', 'captcha', 'g-recaptcha-response', 'cf-turnstile-response',
+			'register', 'group', 'users_information',
+		);
+		foreach( $textFields as $key ) {
+			if( isset( $pRequest[$key] ) && is_scalar( $pRequest[$key] )) {
+				$ret[$key] = $pRequest[$key];
+			}
+		}
+		// preferences the registration form offers
+		foreach( array( 'bitlanguage', 'users_country', 'users_homepage' ) as $key ) {
+			if( isset( $pRequest['prefs'][$key] ) && is_scalar( $pRequest['prefs'][$key] )) {
+				$ret['prefs'][$key] = $pRequest['prefs'][$key];
+			}
+		}
+		// registration fields of the active auth method
+		if( !empty( $pRequest['auth'] ) && is_array( $pRequest['auth'] )) {
+			foreach( $pRequest['auth'] as $key => $value ) {
+				if( is_string( $key ) && preg_match( '/^[A-Za-z0-9_]+$/', $key ) && is_scalar( $value )) {
+					$ret['auth'][$key] = $value;
+				}
+			}
+		}
+		return $ret;
+	}
+
+	/**
+	 * getAccountRequest removes the keys only server code may set from an account edit
+	 *
+	 * For the logged in preference and personal page forms, which also carry
+	 * content and package fields. The account row, its ids and its dates are
+	 * never taken from the browser.
+	 *
+	 * @param array $pRequest usually $_REQUEST
+	 * @access public
+	 * @return array account hash
+	 */
+	public static function getAccountRequest( $pRequest ) {
+		$ret = is_array( $pRequest ) ? $pRequest : array();
+		foreach( array( 'user_store', 'user_id', 'content_id', 'content_store', 'content_type_guid', 'registration_date', 'pass_due', 'verified_email', 'provpass',
+				'mimeplugin', 'upload_store', '_files_override', 'no_perm_check', 'skip_content_store' ) as $key ) {
+			unset( $ret[$key] );
+		}
+		return $ret;
+	}
+
+	/**
 	 * verify store hash
 	 *
 	 * @param array $pParamHash Data to be verified
@@ -825,9 +886,13 @@ class BitUser extends LibertyMime {
 			// set local time zone as default when registering
 			$this->storePreference( 'site_display_utc', 'Local' );
 
-			if( !empty( $_REQUEST['CUSTOM'] ) ) {
+			// only the custom fields the site asks for on its registration form
+			if( !empty( $_REQUEST['CUSTOM'] ) && is_array( $_REQUEST['CUSTOM'] ) && $gBitSystem->isFeatureActive( 'custom_user_fields' ) ) {
+				$customFields = array_map( 'trim', explode( ',', $gBitSystem->getConfig( 'custom_user_fields' )));
 				foreach( $_REQUEST['CUSTOM'] as $field=>$value ) {
-					$this->storePreference( $field, $value );
+					if( in_array( $field, $customFields, TRUE ) && is_scalar( $value ) ) {
+						$this->storePreference( $field, $value );
+					}
 				}
 			}
 
@@ -2173,7 +2238,7 @@ class BitUser extends LibertyMime {
 	 */
 	function storeImages( $pParamHash ) {
 		if( isset( $_FILES['user_portrait_file'] ) && is_uploaded_file( $_FILES['user_portrait_file']['tmp_name'] ) && $_FILES['user_portrait_file']['size'] > 0 ) {
-			$portraitHash                          = $pParamHash;
+			$portraitHash                          = array( 'user_auto_avatar' => !empty( $pParamHash['user_auto_avatar'] ));
 			$portraitHash['user_id']               = $this->mUserId;
 			$portraitHash['content_id']            = $this->mContentId;
 			$portraitHash['upload']                = $_FILES['user_portrait_file'];
@@ -2182,7 +2247,7 @@ class BitUser extends LibertyMime {
 		}
 
 		if( isset( $_FILES['user_avatar_file'] ) && is_uploaded_file( $_FILES['user_avatar_file']['tmp_name'] ) && $_FILES['user_avatar_file']['size'] > 0 ) {
-			$avatarHash                          = $pParamHash;
+			$avatarHash                          = array();
 			$avatarHash['user_id']               = $this->mUserId;
 			$avatarHash['content_id']            = $this->mContentId;
 			$avatarHash['upload']                = $_FILES['user_avatar_file'];
@@ -2191,7 +2256,7 @@ class BitUser extends LibertyMime {
 		}
 
 		if( isset( $_FILES['user_logo_file'] ) && is_uploaded_file( $_FILES['user_logo_file']['tmp_name'] ) && $_FILES['user_logo_file']['size'] > 0 ) {
-			$logoHash                          = $pParamHash;
+			$logoHash                          = array();
 			$logoHash['user_id']               = $this->mUserId;
 			$logoHash['content_id']            = $this->mContentId;
 			$logoHash['upload']                = $_FILES['user_logo_file'];
