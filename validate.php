@@ -76,8 +76,10 @@ if( !empty( $_REQUEST['provider'] ) ) {
 					$challenge = isset($_REQUEST['challenge']) ? $_REQUEST['challenge'] : false;
 					$response = isset($_REQUEST['response']) ? $_REQUEST['response'] : false;
 
+					$captcha = isset($_REQUEST['cf-turnstile-response']) ? $_REQUEST['cf-turnstile-response'] : NULL;
+
 					// if $referer is set, login() will return the user to whence he came
-					$gBitUser->login( $user, $pass, $challenge, $response );
+					$gBitUser->login( $user, $pass, $challenge, $response, $captcha );
 					if( $gBitUser->isRegistered() ) {
 						$gBitHybridAuthManager->storeUserProfile( $gBitUser->mUserId, $_REQUEST['provider'], $auth->identifier, $auth );
 						$redirectUrl = $gBitUser->getPostLoginUrl();
@@ -148,8 +150,10 @@ if( !empty( $_REQUEST['provider'] ) ) {
 	$challenge = isset($_REQUEST['challenge']) ? $_REQUEST['challenge'] : false;
 	$response = isset($_REQUEST['response']) ? $_REQUEST['response'] : false;
 
+	$captcha = isset($_REQUEST['cf-turnstile-response']) ? $_REQUEST['cf-turnstile-response'] : NULL;
+
 	// if $referer is set, login() will return the user to whence he came
-	$redirectUrl = $gBitUser->login( $user, $pass, $challenge, $response );
+	$redirectUrl = $gBitUser->login( $user, $pass, $challenge, $response, $captcha );
 }
 
 if( !empty( $redirectUrl ) && ( strpos( $redirectUrl, 'signin.php?' ) || strpos( $redirectUrl, 'remind_password.php' ) ) && strpos( $redirectUrl, 'signin.php?error=' ) === FALSE ) {

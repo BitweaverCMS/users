@@ -172,6 +172,16 @@ $registerSettings = array(
 		'type' => "text",
 		'note' => "This will be given to you after registering your site with Cloudflare",
 	),
+	'users_login_captcha_after' => array(
+		'label' => "Failed logins per IP before Turnstile on sign in",
+		'type' => "text",
+		'note' => "After this many wrong passwords from one address in 10 minutes, sign in requires Cloudflare Turnstile. Uses the Cloudflare keys above. Default 2. Set 0 to disable.",
+	),
+	'users_login_captcha_global' => array(
+		'label' => "Failed logins site wide before Turnstile on sign in",
+		'type' => "text",
+		'note' => "When more than this many wrong passwords from all addresses arrive in 10 minutes, every sign in requires Cloudflare Turnstile. Default 100. Set 0 to disable.",
+	),
 );
 $gBitSmarty->assign( 'registerSettings', $registerSettings );
 

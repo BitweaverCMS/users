@@ -1528,12 +1528,18 @@ class BitUser extends LibertyMime {
 
 	function loginFailStamps( $pRecord ) {
 		global $gBitSystem;
+		// Stamps feed both the hard lockout and the login captcha threshold.
 		$max = (int)$gBitSystem->getConfig( 'users_login_fail_ip_max', 30 );
-		if( $max < 1 ) {
+		$after = (int)$gBitSystem->getConfig( 'users_login_captcha_after', 2 );
+		if( $max < 1 && $after < 1 ) {
 			return 0;
 		}
 		$path = $this->loginFailPath();
 		if( $path === NULL ) {
+			return 0;
+		}
+		if( !$pRecord && !is_file( $path ) ) {
+			// A read must not leave an empty file behind for every visitor.
 			return 0;
 		}
 		$fp = @fopen( $path, 'c+' );
@@ -1574,7 +1580,117 @@ class BitUser extends LibertyMime {
 		}
 	}
 
-	function login( $pLogin, $pPassword, $pChallenge=NULL, $pResponse=NULL ) {
+	/**
+	 * Site-wide failed login count for the last 10 minutes, all addresses.
+	 * One shared file of per-minute buckets ("minute count" per line), so its
+	 * size stays bounded however many addresses fail.
+	 *
+	 * @param boolean $pRecord add one failure before counting
+	 * @return int failures in the last 10 minutes
+	 */
+	function loginFailGlobal( $pRecord ) {
+		global $gBitSystem;
+		if( (int)$gBitSystem->getConfig( 'users_login_captcha_global', 100 ) < 1 ) {
+			return 0;
+		}
+		$path = rtrim( sys_get_temp_dir(), '/' ).'/users-loginfail-global';
+		if( !$pRecord && !is_file( $path ) ) {
+			return 0;
+		}
+		$fp = @fopen( $path, $pRecord ? 'c+' : 'r' );
+		if( !$fp || !flock( $fp, $pRecord ? LOCK_EX : LOCK_SH ) ) {
+			if( $fp ) {
+				fclose( $fp );
+			}
+			return 0;
+		}
+		$now = (int)floor( time() / 60 );
+		$buckets = array();
+		$raw = stream_get_contents( $fp );
+		if( is_string( $raw ) && $raw !== '' ) {
+			foreach( explode( "\n", trim( $raw ) ) as $line ) {
+				$parts = explode( ' ', $line );
+				$minute = (int)$parts[0];
+				if( $minute > $now - 10 && isset( $parts[1] ) ) {
+					$buckets[$minute] = ( isset( $buckets[$minute] ) ? $buckets[$minute] : 0 ) + (int)$parts[1];
+				}
+			}
+		}
+		if( $pRecord ) {
+			$buckets[$now] = ( isset( $buckets[$now] ) ? $buckets[$now] : 0 ) + 1;
+			$out = '';
+			foreach( $buckets as $minute => $count ) {
+				$out .= $minute.' '.$count."\n";
+			}
+			ftruncate( $fp, 0 );
+			rewind( $fp );
+			fwrite( $fp, $out );
+		}
+		flock( $fp, LOCK_UN );
+		fclose( $fp );
+		return array_sum( $buckets );
+	}
+
+	/**
+	 * Turnstile keys are set, so the login captcha can be shown and checked.
+	 */
+	function loginCaptchaConfigured() {
+		global $gBitSystem;
+		return $gBitSystem->getConfig( 'users_register_cfturnstile_site_key' ) != ''
+			&& $gBitSystem->getConfig( 'users_register_cfturnstile_secret_key' ) != '';
+	}
+
+	/**
+	 * The next login from this address must carry a Turnstile token: this
+	 * address has users_login_captcha_after recent failures, or the whole site
+	 * has more than users_login_captcha_global. Based on the address only, never
+	 * a cookie or session. Templates call this to decide whether to show the
+	 * widget; login() applies the same test.
+	 *
+	 * @param int $pIpFails this address's failure count when already known
+	 * @return boolean
+	 */
+	function loginCaptchaRequired( $pIpFails = NULL ) {
+		global $gBitSystem;
+		if( !$this->loginCaptchaConfigured() ) {
+			return FALSE;
+		}
+		$after = (int)$gBitSystem->getConfig( 'users_login_captcha_after', 2 );
+		if( $after > 0 ) {
+			$ipFails = ( $pIpFails === NULL ) ? $this->loginFailStamps( FALSE ) : (int)$pIpFails;
+			if( $ipFails >= $after ) {
+				return TRUE;
+			}
+		}
+		$global = (int)$gBitSystem->getConfig( 'users_login_captcha_global', 100 );
+		return ( $global > 0 && $this->loginFailGlobal( FALSE ) > $global );
+	}
+
+	/**
+	 * Check a posted Turnstile token. The token is never logged or stored.
+	 */
+	function loginCaptchaValid( $pToken ) {
+		global $gBitSystem;
+		if( !is_string( $pToken ) || $pToken === '' || strlen( $pToken ) > 2048 || empty( $_SERVER['REMOTE_ADDR'] ) ) {
+			return FALSE;
+		}
+		require_once( USERS_PKG_CLASS_PATH.'CloudflareTurnstile.php' );
+		$cfTurnstile = new CloudflareTurnstileValidator( $gBitSystem->getConfig( 'users_register_cfturnstile_secret_key' ) );
+		$result = $cfTurnstile->validate( $pToken, $_SERVER['REMOTE_ADDR'] );
+		return !empty( $result['success'] );
+	}
+
+	/**
+	 * login
+	 *
+	 * @param string $pCaptchaResponse posted cf-turnstile-response. FALSE (the
+	 *        default) means the caller has no login form that can show a captcha
+	 *        (cron, API, checkout, registration), and the captcha gate is skipped.
+	 *        Any other value, including NULL or '', is checked when
+	 *        loginCaptchaRequired() is true.
+	 * @return URL the user should be sent to after login
+	 */
+	function login( $pLogin, $pPassword, $pChallenge=NULL, $pResponse=NULL, $pCaptchaResponse=FALSE ) {
 		global $gBitSystem;
 		$isvalid = false;
 
@@ -1582,8 +1698,9 @@ class BitUser extends LibertyMime {
 			return USERS_PKG_URL.'signin.php?error=' . urlencode( tra( 'Unknown login' ) );
 		}
 
+		$ipFails = $this->loginFailStamps( FALSE );
 		$maxFails = (int)$gBitSystem->getConfig( 'users_login_fail_ip_max', 30 );
-		if( $maxFails > 0 && $this->loginFailStamps( FALSE ) >= $maxFails ) {
+		if( $maxFails > 0 && $ipFails >= $maxFails ) {
 			return USERS_PKG_URL.'signin.php?error=' . urlencode( tra( 'Invalid username or password' ) );
 		}
 
@@ -1593,49 +1710,61 @@ class BitUser extends LibertyMime {
 
 		$loginCol = strpos( $pLogin, '@' ) ? 'email' : 'login';
 
-		$this->StartTrans();
 		$url = USERS_PKG_URL.'signin.php?error=' . urlencode( tra( 'Invalid username or password' ) );
-		// Verify user is valid
-		if( $this->validate( $pLogin, $pPassword, $pChallenge, $pResponse )) {
-			$userInfo = $this->getUserInfo( array( $loginCol => $pLogin ));
-
-			if( empty( $userInfo['user_id'] ) ) {
-				$this->mErrors['login'] = tra( 'Invalid username or password' );
-				$url = USERS_PKG_URL.'signin.php?error=' . urlencode( $this->mErrors['login'] );
-			} elseif( $this->isPasswordDue() ) {
-				// Redirect the user to the screen where he must change his password.
-				// Note that the user is not logged in he's just validated to change his password
-				// The user must re-enter his old password so no secutiry risk involved
-				$url = USERS_PKG_URL.'change_password.php?user_id='.$userInfo['user_id'];
-
-			} elseif( $userInfo['user_id'] != ANONYMOUS_USER_ID ) {
-				// User is valid and not due to change pass..
-				$this->mUserId = $userInfo['user_id'];
-				$this->load();
-				$this->loadPermissions( TRUE );
-
-				$url = $this->getPostLoginUrl();
-
-				$this->setUserSession();
-				$this->loginFailClear();
-			}
+		if( $pCaptchaResponse !== FALSE && $this->loginCaptchaRequired( $ipFails ) && !$this->loginCaptchaValid( $pCaptchaResponse ) ) {
+			// Same state, stamp and redirect as a wrong password; the password is not checked.
+			$this->mUserId = ANONYMOUS_USER_ID;
+			$this->mInfo = array();
+			$this->clearFromCache();
+			$this->mErrors['login'] = tra( 'Invalid username or password' );
+			$this->loginFailStamps( TRUE );
+			$this->loginFailGlobal( TRUE );
+			$url = USERS_PKG_URL.'signin.php?error=' . urlencode( $this->mErrors['login'] );
 		} else {
-			// before we give up lets see if the user exists and if the password is expired
-			$query = "select `email`, `user_id`, `user_password` from `".BIT_DB_PREFIX."users_users` where " . $this->mDb->convertBinary(). " $loginCol = ?";
-			$result = $this->mDb->getRow( $query, array( $pLogin ) );
-			if( !empty( $result['user_id'] ) && $this->isPasswordDue( $result['user_id'] ) ) {
-				// user needs email password reset so send it and let them know
-				$url = USERS_PKG_URL.'remind_password.php?remind=y&required=y&username='.rawurlencode( $pLogin );
-			}else{
-				$this->mUserId = ANONYMOUS_USER_ID;
-				$this->mInfo = array();
-				$this->clearFromCache();
-				$this->mErrors['login'] = tra( 'Invalid username or password' );
-				$this->loginFailStamps( TRUE );
-				$url = USERS_PKG_URL.'signin.php?error=' . urlencode( $this->mErrors['login'] );
+			$this->StartTrans();
+			// Verify user is valid
+			if( $this->validate( $pLogin, $pPassword, $pChallenge, $pResponse )) {
+				$userInfo = $this->getUserInfo( array( $loginCol => $pLogin ));
+
+				if( empty( $userInfo['user_id'] ) ) {
+					$this->mErrors['login'] = tra( 'Invalid username or password' );
+					$url = USERS_PKG_URL.'signin.php?error=' . urlencode( $this->mErrors['login'] );
+				} elseif( $this->isPasswordDue() ) {
+					// Redirect the user to the screen where he must change his password.
+					// Note that the user is not logged in he's just validated to change his password
+					// The user must re-enter his old password so no secutiry risk involved
+					$url = USERS_PKG_URL.'change_password.php?user_id='.$userInfo['user_id'];
+
+				} elseif( $userInfo['user_id'] != ANONYMOUS_USER_ID ) {
+					// User is valid and not due to change pass..
+					$this->mUserId = $userInfo['user_id'];
+					$this->load();
+					$this->loadPermissions( TRUE );
+
+					$url = $this->getPostLoginUrl();
+
+					$this->setUserSession();
+					$this->loginFailClear();
+				}
+			} else {
+				// before we give up lets see if the user exists and if the password is expired
+				$query = "select `email`, `user_id`, `user_password` from `".BIT_DB_PREFIX."users_users` where " . $this->mDb->convertBinary(). " $loginCol = ?";
+				$result = $this->mDb->getRow( $query, array( $pLogin ) );
+				if( !empty( $result['user_id'] ) && $this->isPasswordDue( $result['user_id'] ) ) {
+					// user needs email password reset so send it and let them know
+					$url = USERS_PKG_URL.'remind_password.php?remind=y&required=y&username='.rawurlencode( $pLogin );
+				}else{
+					$this->mUserId = ANONYMOUS_USER_ID;
+					$this->mInfo = array();
+					$this->clearFromCache();
+					$this->mErrors['login'] = tra( 'Invalid username or password' );
+					$this->loginFailStamps( TRUE );
+					$this->loginFailGlobal( TRUE );
+					$url = USERS_PKG_URL.'signin.php?error=' . urlencode( $this->mErrors['login'] );
+				}
 			}
+			$this->CompleteTrans();
 		}
-		$this->CompleteTrans();
 
 		// check for HTTPS mode and redirect back to non-ssl when not requested, or a  SSL login was forced
 		if( isset( $_SERVER['HTTPS'] ) && strtolower( $_SERVER['HTTPS'] ) == 'on' ) {

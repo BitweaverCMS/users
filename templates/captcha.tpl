@@ -56,7 +56,10 @@
 		{forminput}
 			{formfeedback error=$errors.cfturnstile}
 			<div class="cf-turnstile" data-sitekey="{$gBitSystem->getConfig('users_register_cfturnstile_site_key')}" data-callback="javascriptCallback"></div>
-			<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+			{if !$cfTurnstileScript}
+				{assign var=cfTurnstileScript value=1 scope=global}
+				<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+			{/if}
 		{/forminput}
 	</div>
 {/if}

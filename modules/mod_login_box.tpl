@@ -35,6 +35,8 @@
 				</div>
 			{/if}
 
+			{include file="bitpackage:users/login_captcha_inc.tpl"}
+
 			<div class="form-group submit">
 				<input type="submit" name="login" value="{tr}Log in{/tr}" />
 			</div>

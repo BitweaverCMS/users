@@ -41,6 +41,31 @@ and permission evaluation separate.
 Do not log passwords, reset tokens, OAuth secrets, session identifiers, or
 complete authentication responses.
 
+## Failed login throttling
+
+`BitUser::login()` counts wrong passwords per client address in
+`sys_get_temp_dir()/users-loginfail/<sha256 of address>` (one timestamp per
+line, 10-minute window) and site-wide in `users-loginfail-global` beside it
+(per-minute buckets). Both live in the PHP worker's temp directory, so they
+are per host. A successful login clears that address's file.
+
+- `users_login_fail_ip_max` (default 30): at this count the address is
+  refused without a password check.
+- `users_login_captcha_after` (default 2) and `users_login_captcha_global`
+  (default 100): at that address count, or above that site-wide count,
+  sign in needs a Cloudflare Turnstile token (`cf-turnstile-response`). This
+  applies only when the Turnstile site and secret keys are set. A missing or
+  invalid token records a failure and returns the same `signin.php?error=`
+  redirect as a wrong password, and the password is not checked.
+- The gate applies only to callers that pass the fifth `login()` argument
+  (`validate.php`, both its plain and hybrid `auth_login` branches). The
+  default `FALSE` skips it for cron, API, checkout and post-registration
+  logins, which have no form that can show the widget.
+- `BitUser::loginCaptchaRequired()` decides by address alone, never by cookie
+  or session. Every form that posts to `validate.php` renders the widget
+  through `templates/login_captcha_inc.tpl`, which loads `api.js` once per
+  page (`$cfTurnstileScript`, shared with `captcha.tpl`).
+
 ## Sessions
 
 The session carries identity continuity, not authoritative user data. Reload

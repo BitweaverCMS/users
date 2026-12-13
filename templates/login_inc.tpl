@@ -11,9 +11,14 @@
 	<hr>
 {/if}
 
+	{if $error}
 	<div class="form-group">
-	{formfeedback error=$error}
+		{formlabel label="" for=""}
+		{forminput}
+			<div class="alert alert-danger" role="alert">{$error|escape}</div>
+		{/forminput}
 	</div>
+	{/if}
 
 	<div class="form-group">
 		{formlabel label="Username or Email" for="user"}
@@ -51,7 +56,8 @@
 	</div>
 	{/if}
 
-	
+	{include file="bitpackage:users/login_captcha_inc.tpl" horizontal=1}
+
 	<div class="form-group">
 		{formlabel label="" for=""}
 		{forminput class="submit"}

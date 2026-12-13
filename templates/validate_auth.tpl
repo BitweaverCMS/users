@@ -35,6 +35,7 @@
 				<div class="form-group">
 					<input type="password" name="pass" value="" class="form-control" placeholder="{tr}Password{/tr}">
 				</div>
+				{include file="bitpackage:users/login_captcha_inc.tpl"}
 				<input type="submit" name="auth_login" class="btn btn-primary" value="{tr}Continue{/tr}">
 				{/form}
 			</div>
