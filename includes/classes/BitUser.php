@@ -1406,8 +1406,23 @@ class BitUser extends LibertyMime {
 				$cookieDomain = $gBitSystem->getConfig( 'cookie_domain', $cookieDomain );
 			}
 		}
-		setcookie( $siteCookie, $pCookie, $cookieTime , $cookiePath, $cookieDomain );
+		setcookie( $siteCookie, $pCookie, array_merge( static::getCookieFlags(), array( 'expires' => $cookieTime, 'path' => $cookiePath, 'domain' => $cookieDomain ) ) );
 		$_COOKIE[$siteCookie] = $pCookie;
+	}
+
+	/**
+	 * Flags for the login cookies. The site cookie and BWSESSION carry the same
+	 * session id, so both get them: not readable by page scripts, not sent on
+	 * cross-site POSTs, and HTTPS only when the request came over HTTPS.
+	 *
+	 * @return array setcookie() / session_set_cookie_params() options
+	 */
+	public static function getCookieFlags() {
+		return array(
+			'secure' => isset( $_SERVER['HTTPS'] ) && strtolower( $_SERVER['HTTPS'] ) == 'on',
+			'httponly' => TRUE,
+			'samesite' => 'Lax',
+		);
 	}
 
 	public static function getSiteCookieName() {

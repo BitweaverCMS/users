@@ -68,11 +68,13 @@ if( $gBitSystem->isFeatureActive( 'site_store_session_db' ) && !empty( $gBitDbTy
 }
 
 session_name( BIT_SESSION_NAME );
+$sessionCookie = array( 'lifetime' => (int)$gBitSystem->getConfig( 'site_session_lifetime', 0 ), 'path' => BIT_ROOT_URL, 'domain' => '' );
 if( $gBitSystem->isFeatureActive( 'users_remember_me' )) {
-	session_set_cookie_params( $gBitSystem->getConfig( 'site_session_lifetime', 0 ), $gBitSystem->getConfig( 'cookie_path', BIT_ROOT_URL ), $gBitSystem->getConfig( 'cookie_domain', '' ));
-} else {
-	session_set_cookie_params( $gBitSystem->getConfig( 'site_session_lifetime', 0 ), BIT_ROOT_URL, '' );
+	$sessionCookie['path'] = $gBitSystem->getConfig( 'cookie_path', BIT_ROOT_URL );
+	$sessionCookie['domain'] = $gBitSystem->getConfig( 'cookie_domain', '' );
 }
+// HttpOnly, SameSite=Lax, Secure on HTTPS: same flags as the site login cookie
+session_set_cookie_params( array_merge( $userClass::getCookieFlags(), $sessionCookie ) );
 
 // just use a simple COOKIE (unique random string) that is linked to the users_cnxn table.
 // This way, nuking rows in the users_cnxn table can log people out and is much more reliable than SESSIONS
