@@ -50,13 +50,17 @@ line, 10-minute window) and site-wide in `users-loginfail-global` beside it
 are per host. A successful login clears that address's file.
 
 - `users_login_fail_ip_max` (default 30): at this count the address is
-  refused without a password check.
+  refused without a password check. The redirect is the same
+  `signin.php?error=` URL as a wrong password, including HTTPS prefixing,
+  and the address is not stamped again.
 - `users_login_captcha_after` (default 2) and `users_login_captcha_global`
   (default 100): at that address count, or above that site-wide count,
   sign in needs a Cloudflare Turnstile token (`cf-turnstile-response`). This
   applies only when the Turnstile site and secret keys are set. A missing or
   invalid token records a failure and returns the same `signin.php?error=`
   redirect as a wrong password, and the password is not checked.
+  `BitSystem::getConfig()` treats `0` as unset, so these keys fall back to
+  the defaults; raise the number to loosen the threshold.
 - The gate applies only to callers that pass the fifth `login()` argument
   (`validate.php`, both its plain and hybrid `auth_login` branches). The
   default `FALSE` skips it for cron, API, checkout and post-registration
@@ -65,6 +69,8 @@ are per host. A successful login clears that address's file.
   or session. Every form that posts to `validate.php` renders the widget
   through `templates/login_captcha_inc.tpl`, which loads `api.js` once per
   page (`$cfTurnstileScript`, shared with `captcha.tpl`).
+- `captcha.tpl` Turnstile honors `params.id` and `params.style` so a caller
+  can hide the widget until login is shown.
 
 ## Sessions
 
@@ -76,6 +82,10 @@ logout, privilege changes, and sensitive recovery transitions:
 - Clear stale identity and permission state.
 - Preserve only explicitly safe return URLs/state.
 - Prevent session fixation and cross-user cache reuse.
+
+Login cookies (`getCookieFlags()`) are HttpOnly, SameSite=Lax, and Secure
+on HTTPS. Logout expires the host-only cookie and, when Remember me is on,
+the domain cookie from `cookie_path` / `cookie_domain` as well.
 
 Kernel closes the session before final display in normal response flow to
 reduce session-lock contention. Long-running/background work must not retain
