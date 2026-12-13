@@ -51,7 +51,7 @@
 {/if}
 
 {if $gBitSystem->isFeatureActive('users_register_cfturnstile')}
-	<div class="form-group {if $errors.cfturnstile}error{/if}">
+	<div class="form-group {if $errors.cfturnstile}error{/if}" {if !empty($params.id)}id="{$params.id|escape}"{/if} {if !empty($params.style)}style="{$params.style|escape}"{/if}>
 		{formlabel label="" for=""}
 		{forminput}
 			{formfeedback error=$errors.cfturnstile}

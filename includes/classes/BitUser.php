@@ -1387,6 +1387,7 @@ class BitUser extends LibertyMime {
 		$cookieTime = 0;
 		$cookiePath = BIT_ROOT_URL;
 		$cookieDomain = '';
+		$flags = static::getCookieFlags();
 
 		if( $pCookie === TRUE ) {
 			$pCookie = session_id();
@@ -1396,17 +1397,25 @@ class BitUser extends LibertyMime {
 				$this->mDb->query( "UPDATE `".BIT_DB_PREFIX."users_cnxn` SET `cookie`=NULL WHERE `cookie`=?", array( $_COOKIE[$siteCookie] ) );
 				unset( $_COOKIE[$siteCookie] );
 			}
+			// Expire the host-only cookie and, if Remember me is on, the domain cookie too.
+			setcookie( $siteCookie, '', array_merge( $flags, array( 'expires' => 1, 'path' => $cookiePath, 'domain' => $cookieDomain ) ) );
+			if( $gBitSystem->isFeatureActive( 'users_remember_me' ) ) {
+				$rmePath = $gBitSystem->getConfig( 'cookie_path', $cookiePath );
+				$rmeDomain = $gBitSystem->getConfig( 'cookie_domain', $cookieDomain );
+				if( $rmePath !== $cookiePath || $rmeDomain !== $cookieDomain ) {
+					setcookie( $siteCookie, '', array_merge( $flags, array( 'expires' => 1, 'path' => $rmePath, 'domain' => $rmeDomain ) ) );
+				}
+			}
+			$_COOKIE[$siteCookie] = '';
+			return;
 		}
 
-		if( !empty( $pCookie ) ) {
-			// Now if the remember me feature is on and the user checked the user_remember_me checkbox then ...
-			if( $gBitSystem->isFeatureActive( 'users_remember_me' ) && isset( $_REQUEST['rme'] ) && $_REQUEST['rme'] == 'on' ) {
-				$cookieTime = (int)( time() + (int)$gBitSystem->getConfig( 'users_remember_time', 86400 ));
-				$cookiePath = $gBitSystem->getConfig( 'cookie_path', $cookiePath );
-				$cookieDomain = $gBitSystem->getConfig( 'cookie_domain', $cookieDomain );
-			}
+		if( $gBitSystem->isFeatureActive( 'users_remember_me' ) && isset( $_REQUEST['rme'] ) && $_REQUEST['rme'] == 'on' ) {
+			$cookieTime = (int)( time() + (int)$gBitSystem->getConfig( 'users_remember_time', 86400 ));
+			$cookiePath = $gBitSystem->getConfig( 'cookie_path', $cookiePath );
+			$cookieDomain = $gBitSystem->getConfig( 'cookie_domain', $cookieDomain );
 		}
-		setcookie( $siteCookie, $pCookie, array_merge( static::getCookieFlags(), array( 'expires' => $cookieTime, 'path' => $cookiePath, 'domain' => $cookieDomain ) ) );
+		setcookie( $siteCookie, $pCookie, array_merge( $flags, array( 'expires' => $cookieTime, 'path' => $cookiePath, 'domain' => $cookieDomain ) ) );
 		$_COOKIE[$siteCookie] = $pCookie;
 	}
 
@@ -1715,9 +1724,6 @@ class BitUser extends LibertyMime {
 
 		$ipFails = $this->loginFailStamps( FALSE );
 		$maxFails = (int)$gBitSystem->getConfig( 'users_login_fail_ip_max', 30 );
-		if( $maxFails > 0 && $ipFails >= $maxFails ) {
-			return USERS_PKG_URL.'signin.php?error=' . urlencode( tra( 'Invalid username or password' ) );
-		}
 
 		if( is_array( $pPassword ) || is_array( $pChallenge ) || is_array( $pResponse ) ) {
 			return USERS_PKG_URL.'signin.php?error=' . urlencode( tra( 'Invalid username or password' ) );
@@ -1726,7 +1732,14 @@ class BitUser extends LibertyMime {
 		$loginCol = strpos( $pLogin, '@' ) ? 'email' : 'login';
 
 		$url = USERS_PKG_URL.'signin.php?error=' . urlencode( tra( 'Invalid username or password' ) );
-		if( $pCaptchaResponse !== FALSE && $this->loginCaptchaRequired( $ipFails ) && !$this->loginCaptchaValid( $pCaptchaResponse ) ) {
+		if( $maxFails > 0 && $ipFails >= $maxFails ) {
+			// Same redirect as a wrong password (HTTPS prefix below). Do not stamp again.
+			$this->mUserId = ANONYMOUS_USER_ID;
+			$this->mInfo = array();
+			$this->clearFromCache();
+			$this->mErrors['login'] = tra( 'Invalid username or password' );
+			$url = USERS_PKG_URL.'signin.php?error=' . urlencode( $this->mErrors['login'] );
+		} elseif( $pCaptchaResponse !== FALSE && $this->loginCaptchaRequired( $ipFails ) && !$this->loginCaptchaValid( $pCaptchaResponse ) ) {
 			// Same state, stamp and redirect as a wrong password; the password is not checked.
 			$this->mUserId = ANONYMOUS_USER_ID;
 			$this->mInfo = array();
